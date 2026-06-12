@@ -1,32 +1,32 @@
-From ba0e5c112f89b47f201b6582cddd35e6891cf95b Mon Sep 17 00:00:00 2001
-From: Peter Martiessen <peter.martienssen@liquify-consulting.de>
-Date: Tue, 17 Jun 2025 19:23:28 +0000
+From df6ef36d96cc82799fa3b06607124765c6a07773 Mon Sep 17 00:00:00 2001
+From: Peter Martienssen <peter.martienssen@liquify-consulting.de>
+Date: Mon, 8 Sep 2025 11:53:09 +0000
 Subject: [PATCH] Added VC MIPI CSI-2 driver
 
 ---
  build-all-isp.sh                              |    4 +
  .../vc_mipi_dewarp_template.json              |   35 +
  imx/run.sh                                    |   13 +-
- imx/start_isp.sh                              |   23 +-
+ imx/start_isp.sh                              |   22 +
  imx/vc-mipi-setup.sh                          |  191 +++
  units/isi/CMakeLists.txt                      |    1 +
  units/isi/drv/vc-mipi/CMakeLists.txt          |  125 ++
- units/isi/drv/vc-mipi/calib/CMakeLists.txt    |   44 +
+ units/isi/drv/vc-mipi/calib/CMakeLists.txt    |   43 +
  .../vc-mipi/calib/vc_mipi_tuning_template.xml |  735 ++++++++++
  units/isi/drv/vc-mipi/source/vc-mipi.c        | 1256 +++++++++++++++++
- 10 files changed, 2425 insertions(+), 2 deletions(-)
+ 10 files changed, 2424 insertions(+), 1 deletion(-)
  create mode 100644 dewarp/dewarp_config/vc_mipi_dewarp_template.json
  create mode 100644 imx/vc-mipi-setup.sh
- create mode 100755 units/isi/drv/vc-mipi/CMakeLists.txt
+ create mode 100644 units/isi/drv/vc-mipi/CMakeLists.txt
  create mode 100644 units/isi/drv/vc-mipi/calib/CMakeLists.txt
  create mode 100644 units/isi/drv/vc-mipi/calib/vc_mipi_tuning_template.xml
  create mode 100644 units/isi/drv/vc-mipi/source/vc-mipi.c
 
 diff --git a/build-all-isp.sh b/build-all-isp.sh
-index 312cd13..c0d4de0 100755
+index 607286f..c86415c 100755
 --- a/build-all-isp.sh
 +++ b/build-all-isp.sh
-@@ -94,6 +94,8 @@ fi
+@@ -89,6 +89,8 @@ fi
  cp -a appshell/build/generated/${BUILD_DIR}/lib/*.so* ${ISP_LIB_DIR}
  cp -a appshell/build/generated/${BUILD_TYPE}/bin/OS08a20* ${ISP_BIN_DIR}
  cp -a appshell/build/generated/${BUILD_TYPE}/bin/os08a20* ${ISP_BIN_DIR}
@@ -35,7 +35,7 @@ index 312cd13..c0d4de0 100755
  cp -a appshell/build/generated/${BUILD_TYPE}/bin/isp_media_server ${ISP_BIN_DIR}
  cp -a appshell/build/generated/${BUILD_TYPE}/bin/*_test ${ISP_BIN_DIR}
  cp -a appshell/build/generated/${BUILD_DIR}/bin/*.cfg ${ISP_BIN_DIR}/
-@@ -109,10 +111,12 @@ cp -ra dewarp/dewarp_config/ ${ISP_BIN_DIR}
+@@ -104,10 +106,12 @@ cp -ra dewarp/dewarp_config/ ${ISP_BIN_DIR}
  #cp utils3rd/tools/ISP8000NANO_V1802/run.sh  ${ISP_BIN_DIR}/run-vsi.sh
  cp imx/run.sh ${ISP_BIN_DIR}/run.sh
  cp imx/start_isp.sh ${ISP_BIN_DIR}
@@ -91,7 +91,7 @@ index 0000000..1e9d8d1
 +}
 \ No newline at end of file
 diff --git a/imx/run.sh b/imx/run.sh
-index a9506d0..5684a78 100755
+index a9506d0..4cff1d2 100755
 --- a/imx/run.sh
 +++ b/imx/run.sh
 @@ -34,6 +34,9 @@ USAGE+="\tos08a20_1080p30hdr      - single os08a20 camera on MIPI-CSI1, 1920x108
@@ -117,11 +117,11 @@ index a9506d0..5684a78 100755
                           write_sensor_cfg_file "Sensor0_Entry.cfg" $CAM_NAME $DRV_FILE $MODE_FILE $MODE
                           write_sensor_cfg_file "Sensor1_Entry.cfg" $CAM_NAME $DRV_FILE $MODE_FILE $MODE
                           ;;
-+		 vc_mipi_single )
++		vc_mipi_single )
 +                         MODULES=("vc-mipi-vvcam" "${MODULES[@]}")
 +                         RUN_OPTION="CAMERA0"
 +                         ;;
-+		 vc_mipi_dual )
++		vc_mipi_dual )
 +                         MODULES=("vc-mipi-vvcam" "${MODULES[@]}")
 +                         RUN_OPTION="DUAL_CAMERA"
 +                         ;;
@@ -129,10 +129,10 @@ index a9506d0..5684a78 100755
  			echo "ISP configuration \"$ISP_CONFIG\" unsupported."
  			echo -e "$USAGE" >&2
 diff --git a/imx/start_isp.sh b/imx/start_isp.sh
-index d544b4c..e14b35c 100755
+index d544b4c..354b292 100755
 --- a/imx/start_isp.sh
 +++ b/imx/start_isp.sh
-@@ -6,11 +6,13 @@
+@@ -6,11 +6,14 @@
  # (c) NXP 2020-2022
  #
  
@@ -142,12 +142,12 @@ index d544b4c..e14b35c 100755
  NR_DEVICE_TREE_BASLER=$(grep basler-camera-vvcam `find /sys/firmware/devicetree/base/soc@0/ -name compatible | grep i2c` -l | wc -l 2> /dev/null)
  NR_DEVICE_TREE_OV5640=$(grep ov5640 `find /sys/firmware/devicetree/base/soc@0/ -name compatible | grep i2c` -l | wc -l 2> /dev/null)
  NR_DEVICE_TREE_OS08A20=$(grep os08a20 `find /sys/firmware/devicetree/base/soc@0/ -name compatible | grep i2c` -l | wc -l 2> /dev/null)
--
+ 
 +NR_DEVICE_TREE_VC_MIPI=$(grep vc_mipi `find /sys/firmware/devicetree/base/soc@0/ -name compatible | grep i2c` -l | wc -l 2> /dev/null)
  
  # check if the basler device has been enabled in the device tree
  if [ $NR_DEVICE_TREE_BASLER -eq 1 ]; then
-@@ -69,6 +71,25 @@ elif [ $NR_DEVICE_TREE_OS08A20 -eq 2 ]; then
+@@ -69,6 +72,25 @@ elif [ $NR_DEVICE_TREE_OS08A20 -eq 2 ]; then
  	# Available configurations: dual_Os08a20_1080p60, dual_Os08a20_1080p30hdr
  	exec ./run.sh -c dual_os08a20_1080p60 -lm
  
@@ -241,7 +241,7 @@ index 0000000..211fdac
 +        else
 +            print "Detected device seems not to be a VC MIPI camera"
 +        fi
-+    else 
++    else
 +        print "No device detected with address 0x10 on i2c-${i2c_bus_number}"
 +    fi
 +}
@@ -273,7 +273,7 @@ index 0000000..211fdac
 +
 +    local force=${force_create}
 +    if [[ -z "${width}" || -z "${height}" ]]; then
-+        local type=$(echo ${sensor_type} | grep -oE "(IMX|OV)[0-9]*") 
++        local type=$(echo ${sensor_type} | grep -oE "(IMX|OV)[0-9]*")
 +        case "${type}" in
 +        IMX178) width=3072; height=2048 ;;
 +        IMX183) width=5440; height=3648 ;;
@@ -301,16 +301,16 @@ index 0000000..211fdac
 +        OV7251) width=640;  height=480  ;;
 +        OV9281) width=1280; height=800  ;;
 +        esac
-+    else 
++    else
 +        force=true
 +    fi
 +
 +    local type=$(echo ${sensor_type} | tr '[:upper:]' '[:lower:]')
 +    local dewarp_file="dewarp_config/vc_${type}_dewarp.json"
 +    local tuning_file="vc_${type}_tuning.xml"
-+    
++
 +    create_cfg_file ${camera} ${dewarp_file} ${tuning_file}
-+    
++
 +    if [[ ! -e ${dewarp_file} || ! -e ${tuning_file} ]] || $force; then
 +        print "Image size will be set to ${width}x${height}"
 +
@@ -372,20 +372,20 @@ index 0000000..211fdac
 +done
 \ No newline at end of file
 diff --git a/units/isi/CMakeLists.txt b/units/isi/CMakeLists.txt
-index a91699b..32641d5 100755
+index 8cd95b5..65be596 100755
 --- a/units/isi/CMakeLists.txt
 +++ b/units/isi/CMakeLists.txt
-@@ -87,6 +87,7 @@ include_directories(
-     )
- 
+@@ -80,3 +80,7 @@ else (GENERATE_PARTITION_BUILD)
  add_subdirectory( drv/OS08a20 )
-+add_subdirectory( drv/vc-mipi )
+ endif (GENERATE_PARTITION_BUILD)
  
- add_custom_target(copy_shell_libs_${module} ALL
-        COMMENT "##Copy isi drv cfg to shell libs"
++if (GENERATE_PARTITION_BUILD)
++else (GENERATE_PARTITION_BUILD)
++add_subdirectory( drv/vc-mipi )
++endif (GENERATE_PARTITION_BUILD)
 diff --git a/units/isi/drv/vc-mipi/CMakeLists.txt b/units/isi/drv/vc-mipi/CMakeLists.txt
-new file mode 100755
-index 0000000..e2381f1
+new file mode 100644
+index 0000000..f5313f3
 --- /dev/null
 +++ b/units/isi/drv/vc-mipi/CMakeLists.txt
 @@ -0,0 +1,125 @@
@@ -514,12 +514,13 @@ index 0000000..e2381f1
 +
 +# create calib data targets
 +add_subdirectory(calib)
+\ No newline at end of file
 diff --git a/units/isi/drv/vc-mipi/calib/CMakeLists.txt b/units/isi/drv/vc-mipi/calib/CMakeLists.txt
 new file mode 100644
-index 0000000..b44b082
+index 0000000..e11d2a0
 --- /dev/null
 +++ b/units/isi/drv/vc-mipi/calib/CMakeLists.txt
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,43 @@
 +cmake_minimum_required(VERSION 2.6)
 +
 +# use upper level module name
@@ -563,10 +564,9 @@ index 0000000..b44b082
 +    add_calib_target(calib_file)
 +endforeach(calib_file)
 +
-+
 diff --git a/units/isi/drv/vc-mipi/calib/vc_mipi_tuning_template.xml b/units/isi/drv/vc-mipi/calib/vc_mipi_tuning_template.xml
 new file mode 100644
-index 0000000..276d474
+index 0000000..d826da7
 --- /dev/null
 +++ b/units/isi/drv/vc-mipi/calib/vc_mipi_tuning_template.xml
 @@ -0,0 +1,735 @@
@@ -1305,6 +1305,7 @@ index 0000000..276d474
 +        </wdr>
 +    </tuning>
 +</matfile>
+\ No newline at end of file
 diff --git a/units/isi/drv/vc-mipi/source/vc-mipi.c b/units/isi/drv/vc-mipi/source/vc-mipi.c
 new file mode 100644
 index 0000000..8a3cd58
@@ -1422,8 +1423,8 @@ index 0000000..8a3cd58
 +    if (ret != 0) {
 +        TRACE(VCMIPI_ERROR, "%s get clock error\n", __func__);
 +        return RET_FAILURE;
-+    } 
-+    
++    }
++
 +    TRACE( VCMIPI_INFO, "%s: status:%d sensor_mclk:%d csi_max_pixel_clk:%d\n",
 +        __func__, pclk->status, pclk->sensor_mclk, pclk->csi_max_pixel_clk);
 +    TRACE( VCMIPI_INFO, "%s: (exit)\n", __func__);
@@ -1443,7 +1444,7 @@ index 0000000..8a3cd58
 +
 +    if (pclk == NULL)
 +        return RET_NULL_POINTER;
-+    
++
 +    ret = ioctl(pHalCtx->sensor_fd, VVSENSORIOC_S_CLK, &pclk);
 +    if (ret != 0) {
 +        TRACE(VCMIPI_ERROR, "%s set clk error\n", __func__);
@@ -1558,7 +1559,7 @@ index 0000000..8a3cd58
 +                    pSensorCtx->CurMode.ae_info.max_vsintegration_line * pAeInfo->oneLineExpTime;
 +                pAeInfo->minIntTime.triInt.triSIntTime =
 +                    pSensorCtx->CurMode.ae_info.min_vsintegration_line * pAeInfo->oneLineExpTime;
-+                
++
 +                pAeInfo->maxIntTime.triInt.triIntTime =
 +                    pSensorCtx->CurMode.ae_info.max_integration_line * pAeInfo->oneLineExpTime;
 +                pAeInfo->minIntTime.triInt.triIntTime =
@@ -1607,7 +1608,7 @@ index 0000000..8a3cd58
 +                    pAeInfo->minIntTime.dualInt.dualSIntTime =
 +                        pSensorCtx->CurMode.ae_info.min_vsintegration_line * pAeInfo->oneLineExpTime;
 +                }
-+                
++
 +                if (pSensorCtx->CurMode.stitching_mode == SENSOR_STITCHING_DUAL_DCG_NOWAIT) {
 +                    pAeInfo->maxAGain.dualGainParas.dualSGain = pSensorCtx->CurMode.ae_info.max_again;
 +                    pAeInfo->minAGain.dualGainParas.dualSGain = pSensorCtx->CurMode.ae_info.min_again;
@@ -1627,7 +1628,7 @@ index 0000000..8a3cd58
 +                    pAeInfo->maxDGain.dualGainParas.dualGain  = pSensorCtx->CurMode.ae_info.max_dgain;
 +                    pAeInfo->minDGain.dualGainParas.dualGain  = pSensorCtx->CurMode.ae_info.min_dgain;
 +                }
-+                
++
 +                break;
 +            default:
 +                break;
@@ -1646,7 +1647,7 @@ index 0000000..8a3cd58
 +
 +    if (pSensorCtx->minAfps != 0) {
 +        pAeInfo->minAfps = pSensorCtx->minAfps;
-+    } 
++    }
 +    return RET_SUCCESS;
 +}
 +
@@ -2150,7 +2151,7 @@ index 0000000..8a3cd58
 +                }
 +                pSensorCtx->IntLine = IntLine;
 +            }
-+            
++
 +            ShortIntLine = (pIntegrationTime->IntegrationTime.triInt.triSIntTime +
 +                       (oneLineTime / 2)) / oneLineTime;
 +            if (ShortIntLine != pSensorCtx->ShortIntLine) {
@@ -2170,7 +2171,7 @@ index 0000000..8a3cd58
 +            return RET_FAILURE;
 +            break;
 +    }
-+    
++
 +    TRACE(VCMIPI_INFO, "%s (exit)\n", __func__);
 +
 +    return RET_SUCCESS;
@@ -2490,7 +2491,7 @@ index 0000000..8a3cd58
 +        pSensorCtx->AEStartExposure =
 +            (uint64_t)pSensorCtx->CurMode.ae_info.start_exposure *
 +            pSensorCtx->CurMode.ae_info.one_line_exp_time_ns / 1000;
-+           
++
 +    }
 +    *pExposure =  pSensorCtx->AEStartExposure;
 +    TRACE(VCMIPI_INFO, "%s:get start exposure %d\n", __func__, pSensorCtx->AEStartExposure);
@@ -2570,4 +2571,3 @@ index 0000000..8a3cd58
 \ No newline at end of file
 -- 
 2.34.1
-

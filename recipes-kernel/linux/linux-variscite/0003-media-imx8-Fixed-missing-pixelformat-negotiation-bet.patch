@@ -32,15 +32,14 @@ index c3d6bbeed6a2..4d09ae41a212 100644
  
  	if (!dst_f->fmt)
  		dst_f->fmt = &mxc_isi_out_formats[0];
-@@ -960,7 +965,7 @@ static int mxc_isi_source_fmt_init(struct mxc_isi_cap_dev *isi_cap)
- 
+@@ -911,6 +916,7 @@ static int mxc_isi_source_fmt_init(struct mxc_isi_cap_dev *isi_cap)
+ 	memset(&src_fmt, 0, sizeof(src_fmt));
  	src_fmt.pad = source_pad->index;
  	src_fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
--	src_fmt.format.code = MEDIA_BUS_FMT_UYVY8_1X16;
 +	src_fmt.format.code = dst_f->fmt->mbus_code;
- 	src_fmt.format.width = dst_f->width;
- 	src_fmt.format.height = dst_f->height;
- 	ret = v4l2_subdev_call(src_sd, pad, set_fmt, NULL, &src_fmt);
+ 	ret = v4l2_subdev_call(src_sd, pad, get_fmt, NULL, &src_fmt);
+ 	if (ret < 0 && ret != -ENOIOCTLCMD) {
+ 		v4l2_err(&isi_cap->sd, "get remote fmt fail!\n");
 diff --git a/drivers/staging/media/imx/imx8-mipi-csi2-sam.c b/drivers/staging/media/imx/imx8-mipi-csi2-sam.c
 index c21bfeab4553..0b71fcdc2c53 100644
 --- a/drivers/staging/media/imx/imx8-mipi-csi2-sam.c
@@ -67,4 +66,3 @@ index c21bfeab4553..0b71fcdc2c53 100644
  }
 -- 
 2.34.1
-
